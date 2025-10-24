@@ -1,0 +1,369 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>Resultados del Modelo</title>
+  
+  <link rel="stylesheet" href="https://stackpath.bootstrapcdn.com/bootstrap/4.5.2/css/bootstrap.min.css"/>
+
+  <style>
+    body { background:#fbfdff; }
+    .container { margin-top: 28px; max-width: 1180px; }
+    .description { background:#f7f7f9; padding:14px; border:1px solid #e1e1e8; border-radius:6px; }
+    .formula { background:#f3f5f7; padding:10px 12px; border-left:5px solid #0d6efd; margin-bottom:8px; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace; color:#c2185b; }
+    .table-container { display:none; margin-bottom: 26px; }
+    .pair figure { margin:0; }
+    figcaption { font-size: 0.925rem; color:#555; margin-top:6px; }
+    .metric-explain { color:#495057; margin-top:-6px; margin-bottom:14px; }
+    .badge-soft { background:#e7f1ff; color:#0a58ca; border-radius: 6px; padding: 6px 10px; font-weight: 600; }
+    .highlight-col th, .highlight-col td { background:#fff8e1; }
+
+    /* Leyenda de interpretación */
+    details.legend { background:#eef6ff; border:1px solid #cfe2ff; border-radius:8px; padding:12px 14px; margin:10px 0 18px; }
+    details.legend summary { cursor:pointer; font-weight:700; color:#0a58ca; outline:none; }
+    .legend .metric { margin-top:10px; }
+    .legend .metric h6 { margin:6px 0 4px; font-weight:700; color:#0d47a1; }
+    .legend .bucket { margin:0; }
+    .legend .badge-pill { font-weight:600; }
+  </style>
+
+  <script>
+    // Mostrar/ocultar tablas
+    function toggleTable(id){
+      const el = document.getElementById(id);
+      el.style.display = (el.style.display === "none" || !el.style.display) ? "block" : "none";
+    }
+
+    // Resalta la columna por la que se ordenó la selección de modelos y la fila final
+    document.addEventListener('DOMContentLoaded', function () {
+      const label = "{{ selection_metric_label|default('') }}".trim();
+      const table = document.querySelector('#comparisonTable table');
+      if(!table) return;
+
+      // Resaltar columna seleccionada
+      if(label){
+        const ths = table.querySelectorAll('thead th');
+        let idx = -1;
+        ths.forEach((th,i)=>{ if(th.textContent.trim() === label) idx = i; });
+        if(idx >= 0){
+          ths[idx].classList.add('highlight-col');
+          table.querySelectorAll('tbody tr').forEach(tr=>{
+            const tds = tr.querySelectorAll('td');
+            if(tds[idx]) tds[idx].classList.add('highlight-col');
+          });
+        }
+      }
+
+      // Resaltar fila "Modelo Ajustado y Calibrado"
+      table.querySelectorAll('tbody tr').forEach(tr=>{
+        const firstCell = tr.querySelector('td');
+        if(firstCell && firstCell.textContent.trim() === "Modelo Ajustado y Calibrado"){
+          tr.classList.add('table-success','font-weight-bold');
+        }
+      });
+    });
+  </script>
+</head>
+<body>
+<div class="container">
+
+  <h1 class="text-center mb-1">Resultados de Comparación de Modelos</h1>
+  
+  <h2 class="h4 mt-3">
+    {% if archivo_usado %}
+      <div class="alert alert-light border-start border-primary ps-3 mt-3" role="alert">
+        <strong>Archivo evaluado:</strong> {{ archivo_usado }}
+      </div>
+    {% endif %}
+
+    Mejor Modelo: <span class="text-primary font-weight-bold">{{ model_base_name }}</span>
+    {% if selection_metric_label %}
+      <span class="badge-soft ml-2">Ordenado por {{ selection_metric_label }}</span>
+    {% endif %}
+    {% if model_calibrated %}
+    <div class="text-muted small mt-2">
+      * Este modelo fue calibrado con Isotonic Regression para mejorar la calidad de las probabilidades predichas.
+    </div>
+    {% endif %}
+
+  </h2>
+
+  {% if selection_metric_note %}
+  <div class="alert alert-info mt-3 w-100" role="alert">
+    <div><strong>Criterio de selección:</strong> {{ selection_metric_label }}</div>
+    <div class="small text-muted">{{ selection_metric_note }}</div>
+  </div>
+  {% endif %}
+
+  <!-- ===== Tabla de comparación ===== -->
+  <div class="text-center mb-3">
+    <button class="btn btn-outline-primary" onclick="toggleTable('comparisonTable')">
+      Mostrar/Ocultar Evaluación de Modelos
+    </button>
+  </div>
+
+  <div id="comparisonTable" class="table-container">
+    <h3 class="text-center">Evaluación de Modelos</h3>
+    <p class="description">
+      Comparación de modelos en múltiples métricas. La columna resaltada indica la métrica usada para escoger el mejor modelo.
+    </p>
+    <div class="table-responsive">
+      {{ tables[0] | safe }}
+    </div>
+  </div>
+
+  <hr/>
+
+  <!-- ===== Resultados del mejor modelo ===== -->
+  <h3 class="text-primary">Resultados del Mejor Modelo</h3>
+  <p class="mb-2">Las siguientes métricas y fórmulas son clave para evaluar el rendimiento:</p>
+
+  <!-- LEYENDA DE INTERPRETACIÓN DE MÉTRICAS -->
+  <details class="legend">
+    <summary>¿Cómo interpretar las métricas? (rangos sugeridos)</summary>
+
+    <div class="metric">
+      <h6>Precisión (Accuracy)</h6>
+      <ul class="bucket">
+        <li><span class="badge badge-pill badge-success">≥ 0.90</span> Excelente: muy pocos errores en general.</li>
+        <li><span class="badge badge-pill badge-primary">0.80 – 0.89</span> Bueno.</li>
+        <li><span class="badge badge-pill badge-warning">0.70 – 0.79</span> Aceptable, pero mejorable.</li>
+        <li><span class="badge badge-pill badge-danger">&lt; 0.70</span> Bajo: el modelo se equivoca mucho en general.</li>
+      </ul>
+    </div>
+
+    <div class="metric">
+      <h6>Sensibilidad (Recall)</h6>
+      <ul class="bucket">
+        <li><span class="badge badge-pill badge-success">≥ 0.90</span> Muy alto: casi no se escapan congestiones (pocos FN).</li>
+        <li><span class="badge badge-pill badge-primary">0.70 – 0.89</span> Bueno: detecta la mayoría.</li>
+        <li><span class="badge badge-pill badge-warning">0.50 – 0.69</span> Regular: se escapan varios casos.</li>
+        <li><span class="badge badge-pill badge-danger">&lt; 0.50</span> Bajo: se pierden demasiadas congestiones.</li>
+      </ul>
+    </div>
+
+    <div class="metric">
+      <h6>F1 Score (equilibrio Precisión–Recall)</h6>
+      <ul class="bucket">
+        <li><span class="badge badge-pill badge-success">≥ 0.80</span> Excelente equilibrio.</li>
+        <li><span class="badge badge-pill badge-primary">0.60 – 0.79</span> Bueno.</li>
+        <li><span class="badge badge-pill badge-warning">0.40 – 0.59</span> Aceptable, pero desequilibrado.</li>
+        <li><span class="badge badge-pill badge-danger">&lt; 0.40</span> Malo: fuerte desequilibrio o muchos errores.</li>
+      </ul>
+    </div>
+
+    <div class="metric">
+      <h6>AUC (Área bajo la curva ROC)</h6>
+      <ul class="bucket">
+        <li><span class="badge badge-pill badge-success">≥ 0.90</span> Excelente discriminación.</li>
+        <li><span class="badge badge-pill badge-primary">0.80 – 0.89</span> Buena.</li>
+        <li><span class="badge badge-pill badge-warning">0.70 – 0.79</span> Aceptable.</li>
+        <li><span class="badge badge-pill badge-secondary">0.60 – 0.69</span> Débil.</li>
+        <li><span class="badge badge-pill badge-light text-dark">0.50 – 0.59</span> Casi azar.</li>
+      </ul>
+    </div>
+
+    <div class="metric">
+      <h6>Matriz de Confusión</h6>
+      <ul class="bucket">
+        <li><strong>TP</strong>: congestiones bien detectadas.</li>
+        <li><strong>FN</strong>: congestiones que no se detectaron (crítico si tu prioridad es seguridad).</li>
+        <li><strong>TN</strong>: “no congestión” bien clasificados.</li>
+        <li><strong>FP</strong>: falsas alarmas de congestión (molestas, pero menos graves que FN).</li>
+      </ul>
+    </div>
+  </details>
+
+  <!-- Accuracy -->
+  <h4>1. Precisión (Accuracy)</h4>
+  <div class="formula"><code>Accuracy = (TP + TN) / (TP + TN + FP + FN)</code></div>
+  <p><strong>Resultado:</strong> {{ accuracy }}</p>
+  {% if accuracy_explain %}<p class="metric-explain"><em>{{ accuracy_explain }}</em></p>{% endif %}
+
+  <!-- Recall -->
+  <h4>2. Recall (Sensibilidad)</h4>
+  <div class="formula"><code>Recall = TP / (TP + FN)</code></div>
+  <p><strong>Resultado:</strong> {{ recall }}</p>
+  {% if recall_explain %}<p class="metric-explain"><em>{{ recall_explain }}</em></p>{% endif %}
+
+  <!-- F1 -->
+  <h4>3. F1 Score</h4>
+  <div class="formula"><code>F1 = 2 * (Precision * Recall) / (Precision + Recall)</code></div>
+  <p><strong>Resultado:</strong> {{ f1_score }}</p>
+  {% if f1_explain %}<p class="metric-explain"><em>{{ f1_explain }}</em></p>{% endif %}
+
+  <!-- Conteos -->
+  <h4>4. Verdaderos y Falsos</h4>
+  <p><strong>TP:</strong> {{ tp }} &nbsp; | &nbsp; <strong>FN:</strong> {{ fn }}</p>
+  <p><strong>TN:</strong> {{ tn }} &nbsp; | &nbsp; <strong>FP:</strong> {{ fp }}</p>
+
+  <!-- AUC -->
+  <h4>5. Área Bajo la Curva (AUC)</h4>
+  <p><strong>Resultado:</strong> {{ auc }}</p>
+  {% if auc_explain %}<p class="metric-explain"><em>{{ auc_explain }}</em></p>{% endif %}
+
+  <!-- ===== Pares de gráficos ===== -->
+  <div class="row pair mt-4">
+    <div class="col-md-6 mb-3">
+      <figure>
+        <h5>Curva ROC</h5>
+        {% if auc_plot %}
+          <img src="{{ url_for('static', filename=auc_plot) }}?v={{ cache_buster }}" class="img-fluid" alt="Gráfico AUC/ROC">
+        {% else %}
+          <div class="alert alert-secondary mb-0">No disponible.</div>
+        {% endif %}
+        <figcaption>
+          <strong>Qué muestra:</strong> Separabilidad entre “Congestión” y “No”.
+          <strong>Cómo leerlo:</strong> AUC≈1 excelente; 0.5 es azar.
+        </figcaption>
+      </figure>
+    </div>
+
+    <div class="col-md-6 mb-3">
+      <figure>
+        <h5>Matriz de Confusión (threshold={{ '%.2f'|format(threshold) }})</h5>
+        <img src="{{ url_for('static', filename=confusion_matrix_plot) }}?v={{ cache_buster }}" class="img-fluid" alt="Matriz de Confusión">
+        <figcaption>
+          <strong>Qué muestra:</strong> Aciertos y errores (TP, FP, TN, FN).
+          <strong>Cómo leerlo:</strong> Minimizar FN si priorizas no perder congestiones.
+        </figcaption>
+      </figure>
+    </div>
+  </div>
+
+  <div class="row pair mt-2">
+    <div class="col-md-6 mb-3">
+      <figure>
+        <h5>Curva Precision–Recall</h5>
+        {% if pr_plot %}
+          <img src="{{ url_for('static', filename=pr_plot) }}?v={{ cache_buster }}" class="img-fluid" alt="PR Curve">
+          <figcaption>
+            <strong>Qué muestra:</strong> Compromiso entre Precision (pocas falsas alarmas) y Recall (no perder congestiones).
+            <strong>Cómo leerlo:</strong> Curva más alta a la derecha y AP mayor ⇒ mejor.
+          </figcaption>
+        {% else %}
+          <div class="alert alert-secondary mb-0">No se pudo generar la curva Precision–Recall.</div>
+        {% endif %}
+      </figure>
+    </div>
+
+    <div class="col-md-6 mb-3">
+      <figure>
+        <h5>Precision y Recall vs Umbral</h5>
+        {% if pr_thresh_plot %}
+          <img src="{{ url_for('static', filename=pr_thresh_plot) }}?v={{ cache_buster }}" class="img-fluid" alt="PR vs Threshold">
+          <figcaption>
+            <strong>Qué muestra:</strong> Cómo varían Precision/Recall al mover el umbral.
+            <strong>Cómo leerlo:</strong> Más umbral ↑ Precision ↓ Recall; menos umbral hace lo contrario.
+          </figcaption>
+        {% else %}
+          <div class="alert alert-secondary mb-0">No se pudo generar el gráfico vs umbral.</div>
+        {% endif %}
+      </figure>
+    </div>
+  </div>
+
+  <hr/>
+
+  <!-- Datos de entrenamiento -->
+  <div class="text-center mb-3">
+    <button class="btn btn-outline-secondary" onclick="toggleTable('trainingDataTable')">
+      Mostrar/Ocultar Datos de Entrenamiento
+    </button>
+  </div>
+  <div id="trainingDataTable" class="table-container">
+    <h3 class="text-center">Datos Utilizados para Entrenamiento (80%)</h3>
+    <div class="table-responsive">{{ tables[1] | safe }}</div>
+  </div>
+
+  <hr/>
+
+  <!-- Resultados de predicción -->
+  <h3 class="text-center">Resultados de las Predicciones</h3>
+  <p class="description">
+    Predicciones del mejor modelo (clase y probabilidades asociadas).
+  </p>
+  <div class="text-center mb-3">
+    <button class="btn btn-outline-secondary" onclick="toggleTable('predictionTable')">
+      Mostrar/Ocultar Resultados de Predicción
+    </button>
+  </div>
+  <div id="predictionTable" class="table-container">
+    <div class="table-responsive">
+      {{ tables[2] | safe }}
+    </div>
+  </div>
+  <!-- Botón para abrir el modal -->
+<button class="btn btn-outline-success w-100" data-bs-toggle="modal" data-bs-target="#modalPrediccion">
+   Ingresar fecha y hora para predecir congestión
+</button>
+
+<!-- Modal -->
+<div class="modal fade" id="modalPrediccion" tabindex="-1" aria-labelledby="modalPrediccionLabel" aria-hidden="true">
+  <div class="modal-dialog modal-dialog-centered modal-lg">
+    <div class="modal-content shadow">
+      <div class="modal-header bg-primary text-white">
+        <h5 class="modal-title" id="modalPrediccionLabel">Predecir Congestión Puntual</h5>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Cerrar"></button>
+      </div>
+      <div class="modal-body">
+        <form id="formPrediccion" class="row g-3">
+          <div class="col-md-6">
+            <label for="fecha" class="form-label">Fecha</label>
+            <input type="date" name="fecha" id="fecha" class="form-control" required>
+          </div>
+          <div class="col-md-6">
+            <label for="hora" class="form-label">Hora</label>
+            <input type="time" name="hora" id="hora" class="form-control" required step="3600">
+          </div>
+          <div class="col-12 d-flex justify-content-end">
+            <button type="submit" class="btn btn-success mt-3">Predecir</button>
+          </div>
+        </form>
+
+        <div id="resultadoPrediccion" class="mt-4"></div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+  // Forzar minutos a :00
+  document.getElementById("hora").addEventListener("input", function () {
+    const val = this.value;
+    if (!val) return;
+    const [hh] = val.split(":");
+    this.value = `${String(hh).padStart(2, "0")}:00`;
+  });
+
+  // Interceptar formulario sin cerrar modal
+  document.getElementById("formPrediccion").addEventListener("submit", function (e) {
+    e.preventDefault();
+    const formData = new FormData(this);
+
+    fetch("/predict", {
+      method: "POST",
+      body: formData
+    })
+    .then(res => res.text())
+    .then(html => {
+      const resultado = document.getElementById("resultadoPrediccion");
+      resultado.innerHTML = html;
+      resultado.scrollIntoView({ behavior: "smooth" }); // opcional: hace scroll dentro del modal
+    })
+    .catch(err => {
+      document.getElementById("resultadoPrediccion").innerHTML = `
+        <div class="alert alert-danger">Error al predecir: ${err}</div>
+      `;
+    });
+  });
+</script>
+  <div class="text-center mt-4 mb-3">
+    <a href="/" class="btn btn-primary">Volver</a>
+  </div>
+<!-- Bootstrap 5 JS (necesario para modales) -->
+<script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/js/bootstrap.bundle.min.js"></script>
+
+</body>
+</html>

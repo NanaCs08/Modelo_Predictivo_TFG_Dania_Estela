@@ -1,0 +1,8 @@
+Flask==2.2.5
+pandas
+scikit-learn
+pycaret
+matplotlib
+seaborn
+openpyxl
+gunicorn
